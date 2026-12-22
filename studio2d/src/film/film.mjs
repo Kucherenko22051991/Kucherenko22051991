@@ -1,6 +1,7 @@
 // A film: scenes in order, their speech, their place on the timeline. Isomorphic: speech is passed in, not made here.
 import { clamp, lerp, smooth, ease, TAU, hash, noise } from '../core/math.mjs';
 import { makeCanvas } from '../core/surface.mjs';
+import { checkInfo } from '../info/index.mjs';
 import { Stage } from '../stage/stage.mjs';
 
 export const FORMATS = { preview: [640, 360], hd: [1280, 720], '1080p': [1920, 1080], '4k': [3840, 2160], shorts: [1080, 1920], shorts4k: [2160, 3840], square: [1080, 1080], square4k: [2160, 2160] };
@@ -20,6 +21,7 @@ export function assemble(source, spoken = []) {
     let k = at; for (const l of own.filter((q) => q.kind === 'says')) { l.t ??= k; if (typeof l.t === 'number') k = l.t + l.dur + 0.3; }
     const when = (q) => { if (typeof q !== 'object' || q === null) return q; const l = own.filter((z) => z.kind === (q.actor ? 'says' : 'narration') && (!q.actor || z.actor === q.actor))[q.line || 0]; if (!l) throw new Error(`Сцена ${s.id}: немає репліки №${q.line || 0}`); let base = l.t; if (q.word) { const w = (l.clip?.words || fakeWords(l)).find((z) => z.w.toLowerCase().includes(String(q.word).toLowerCase())); if (!w) throw new Error(`Сцена ${s.id}: слова "${q.word}" немає у репліці "${l.text}"`); base += w.a; } else if (q.end) base += l.dur; return base + (q.plus || 0); };
     const fix = (o) => { if (!o || typeof o !== 'object') return; for (const key in o) { if ((key === 't' || key === 'until' || key === 'from') && o[key] && typeof o[key] === 'object' && !Array.isArray(o[key])) o[key] = when(o[key]); else fix(o[key]); } }; for (const l of own) if (typeof l.t === 'object') l.t = when(l.t); fix(s);
+    s.subs = !!film.subtitles; for (const q of s.info || []) { if (q.follow !== undefined) { const l = own.filter((z) => z.kind === 'narration')[q.follow]; if (!l) throw new Error(`Сцена ${s.id}: немає репліки №${q.follow}`); q.times = (l.clip?.words || fakeWords(l)).map((w) => l.t + w.a); q.text ??= l.text; q.t ??= l.t; q.until ??= l.t + l.dur + 0.4; } q.t ??= 0.3; checkInfo(q); }
     const end = own.reduce((m, l) => Math.max(m, l.t + l.dur), 0); s.dur ??= Math.max(s.minDur ?? 3, end + 0.7); if (end > s.dur + 0.02) throw new Error(`Сцена ${s.id}: репліка закінчується на ${end.toFixed(1)} с, а сцена триває ${s.dur} с`);
     const tr = (s.transition = typeof s.transition === 'string' ? { type: s.transition } : s.transition || { type: 'cut' }); if (!TRANSITIONS.includes(tr.type)) throw new Error(`Невідомий перехід "${tr.type}". Є: ${TRANSITIONS.join(', ')}`); if (i === 0 && tr.type !== 'fade') tr.type = 'cut'; tr.dur = tr.type === 'cut' ? 0 : tr.dur ?? (tr.type === 'whip' ? 0.36 : 0.7);
     s.start = i && tr.type !== 'fade' ? T - tr.dur : T; T = s.start + s.dur;
