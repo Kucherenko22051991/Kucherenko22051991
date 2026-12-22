@@ -10,7 +10,7 @@ import { drawCharacter, drawHat, bodyOf } from '../character/draw.mjs';
 import { frameYaw, tip } from '../character/rig.mjs';
 import { buildCamera } from './camera.mjs';
 import { LIGHTS, drawSky, grade } from './light.mjs';
-import { ENVIRONMENTS } from '../env/index.mjs';
+import { ENVIRONMENTS, INDOOR } from '../env/index.mjs';
 import { HORIZON, clouds } from '../env/kit.mjs';
 import { PROPS } from './props.mjs';
 import { FX } from '../fx/effects.mjs';
@@ -24,7 +24,7 @@ export class Stage {
     for (const a of scene.actors || []) xs[a.id] = (t) => (this.actors[a.id] ? this.actors[a.id].at(t).p.x : a.x || 0);
     for (const a of scene.actors || []) { const c = lib[a.char || a.id]; if (!c) throw new Error(`Unknown character "${a.char || a.id}". Known: ${Object.keys(lib).join(', ')}`); const b = bakeActor(a, c, this.dur + 0.1, { visemes: visemes[a.id], others }); b.spec = a; if (a.lane) for (const f of b.frames) f.p.lane += a.lane; if (a.scale) b.scale = a.scale; this.actors[a.id] = b; }
     this.camera = buildCamera(scene, this.actors, this.dur, W / H);
-    const L = LIGHTS[scene.env?.time || 'day']; if (!L) throw new Error(`Unknown light "${scene.env?.time}". Known: ${Object.keys(LIGHTS).join(', ')}`); this.light = { ...L, ...(scene.env?.light || {}) };
+    const L = LIGHTS[scene.env?.time || 'day']; if (!L) throw new Error(`Unknown light "${scene.env?.time}". Known: ${Object.keys(LIGHTS).join(', ')}`); this.light = { ...(INDOOR.has(scene.env?.type) ? roomLight(L) : L), ...(scene.env?.light || {}) };
     const E = ENVIRONMENTS[scene.env?.type || 'village']; if (!E) throw new Error(`Unknown environment "${scene.env?.type}". Known: ${Object.keys(ENVIRONMENTS).join(', ')}`);
     let a = 1e9, b = -1e9; for (let t = 0; t <= this.dur; t += 0.25) { const v = this.camera.at(t), w = (W / this.base / v.zoom) / 2; a = Math.min(a, v.x - w); b = Math.max(b, v.x + w); }
     this.env = E({ range: [Math.floor(a / 100) * 100 - 200, Math.ceil(b / 100) * 100 + 200], lit: this.light.lit, seed: this.seed, ...scene.env });
@@ -86,19 +86,30 @@ export class Stage {
   }
   draw(ctx, t, { info = true, clean = false } = {}) {
     const { W, H, base } = this, v = this.view(t), hy = this.toScreen(t, v.x, HORIZON, 1e6)[1]; ctx.save(); drawSky(ctx, W, H, this.light, hy, t, base, v.x);
-    let acted = false; this.env.layers.forEach((layer, li) => {
+    const screen = ctx, split = this.light.lit && !clean; this.env.layers.forEach((layer, li) => {
+      if (layer.wall) for (const f of this.fx) if (WEATHER.has(f.type)) { const tau = t - (f.t ?? 0); if (tau < 0 || tau > (f.dur ?? FX[f.type].dur ?? 1e9)) continue; ctx.save(); FX[f.type].draw(ctx, tau, f, this, t, v); ctx.restore(); } // weather stays outside the window
+      if (split && layer.actors) { // night: colour the set first, light its windows, then lay the cast in front of the glow
+        multiply(ctx, W, H, this.light.mul); this.lamps(ctx, v, t, (d) => d > 1); if (!this.front) { this.front = makeCanvas(W, H); this.tint = makeCanvas(W, H); } ctx = this.front.getContext('2d'); ctx.clearRect(0, 0, W, H);
+      }
       const blur = ((layer.blur || 0) + v.aperture * Math.abs(1 / layer.d - 1 / v.focus) * 2.2) * base;
-      const paint = (c, w, h, q) => { c.save(); this.layerTransform(c, v, layer.d, w, h, q); this.drawLayer(c, li, v, t); if (layer.actors) { this.drawCast(c, t); this.worldFx(c, t, v); acted = true; } c.restore(); };
+      const paint = (c, w, h, q) => { c.save(); this.layerTransform(c, v, layer.d, w, h, q); this.drawLayer(c, li, v, t); if (layer.actors) { this.drawCast(c, t); this.worldFx(c, t, v); } c.restore(); };
       if (blur > 0.7) { const q = 0.5, w = W * q, h = H * q; if (!this.tmp || this.tmp.width !== Math.ceil(w)) { this.tmp = makeCanvas(w, h); } const c = this.tmp.getContext('2d'); c.clearRect(0, 0, w, h); paint(c, w, h, q); ctx.save(); ctx.filter = `blur(${(blur).toFixed(2)}px)`; ctx.imageSmoothingEnabled = true; ctx.drawImage(this.tmp, 0, 0, W, H); ctx.restore(); }
       else paint(ctx, W, H, 1);
     });
-    for (const f of this.fx) { const F = FX[f.type]; if (F.space !== 'screen') continue; const tau = t - (f.t ?? 0); if (tau < 0 || tau > (f.dur ?? F.dur ?? 1e9)) continue; ctx.save(); F.draw(ctx, tau, f, this, t, v); ctx.restore(); }
-    if (!clean) grade(ctx, W, H, this.light, t, { makeCanvas, hy });
+    if (ctx !== screen) { const c = this.tint.getContext('2d'); c.clearRect(0, 0, W, H); c.drawImage(this.front, 0, 0); multiply(c, W, H, this.light.mul); c.save(); c.globalCompositeOperation = 'destination-in'; c.drawImage(this.front, 0, 0); c.restore(); ctx = screen; ctx.drawImage(this.tint, 0, 0); }
+    for (const f of this.fx) { const F = FX[f.type]; if (F.space !== 'screen' || (this.env.indoor && WEATHER.has(f.type))) continue; const tau = t - (f.t ?? 0); if (tau < 0 || tau > (f.dur ?? F.dur ?? 1e9)) continue; ctx.save(); F.draw(ctx, tau, f, this, t, v); ctx.restore(); }
+    if (!clean) grade(ctx, W, H, split ? { ...this.light, mul: ['#ffffff', 1] } : this.light, t, { makeCanvas, hy });
     for (const f of this.fx) { const F = FX[f.type]; if (!F.glow) continue; const tau = t - (f.t ?? 0); if (tau < 0 || tau > (f.dur ?? F.dur ?? 1e9)) continue; ctx.save(); this.layerTransform(ctx, v, f.d ?? 1); F.glow(ctx, tau, f, this, t); ctx.restore(); }
-    if (this.light.lit && this.env.lamps) for (const l of this.env.lamps) { ctx.save(); this.layerTransform(ctx, v, l.d); ctx.globalCompositeOperation = 'screen'; glow(ctx, l.x, l.y, l.r, l.c || '#ffc56a', (l.a ?? 0.7) * (0.94 + 0.06 * noise(t * 6, l.x))); ctx.restore(); }
+    if (this.light.lit) this.lamps(ctx, v, t, (d) => d <= 1);
     if (info && this.scene.info) for (const q of this.scene.info) drawInfo(ctx, t, q, this);
     ctx.restore();
   }
+  lamps(ctx, v, t, when) { for (const l of this.env.lamps || []) { if (!when(l.d)) continue; const c = l.c || '#ffc56a', a = (l.a ?? 0.7) * (0.94 + 0.06 * noise(t * 6, l.x)); ctx.save(); this.layerTransform(ctx, v, l.d); ctx.globalCompositeOperation = 'screen'; if (l.w) { ctx.fillStyle = css(c, a); ctx.fillRect(l.x - l.w / 2, l.y - l.h / 2, l.w, l.h); glow(ctx, l.x, l.y, l.w * 1.7, c, a * 0.42); } else glow(ctx, l.x, l.y, l.r, c, a); ctx.restore(); } }
   worldFx(ctx, t, v) { for (const f of this.fx) { const F = FX[f.type]; if (F.space === 'screen' || (f.d && f.d !== 1)) continue; const tau = t - (f.t ?? 0); if (tau < 0 || tau > (f.dur ?? F.dur ?? 1e9)) continue; ctx.save(); F.draw(ctx, tau, f, this, t, v); ctx.restore(); } }
 }
 const hit = (a, b) => a[0] < b[2] && a[2] > b[0] && a[1] < b[3] && a[3] > b[1];
+
+const WEATHER = new Set(['rain', 'snow', 'fog', 'lightning', 'rays']);
+// Inside a room the sky outside keeps the hour, while the walls take daylight or lamplight
+const roomLight = (L) => ({ ...(L.lit ? LIGHTS.lamp : LIGHTS.room), sky: L.sky, cloud: L.cloud, sun: L.sun && { ...L.sun, glow: L.sun.glow * 0.5 }, stars: L.stars, rays: 0 });
+function multiply(ctx, W, H, [c, a]) { ctx.save(); ctx.globalCompositeOperation = 'multiply'; ctx.fillStyle = css(c, a); ctx.fillRect(0, 0, W, H); ctx.restore(); }

@@ -17,25 +17,26 @@ export function trace(ctx, pts, closed = false, tension = 1) {
   if (closed) ctx.closePath();
 }
 // Resample a Catmull-Rom curve into short segments.
-export function sample(pts, closed = false, step = 5) {
+export function sample(pts, closed = false, step = 5, tension = 1) {
   const n = pts.length, out = [];
   if (n < 2) return pts.slice();
   const P = (i) => (closed ? pts[(i + n) % n] : pts[clamp(i, 0, n - 1)]);
   const segs = closed ? n : n - 1;
   for (let i = 0; i < segs; i++) {
     const a = P(i - 1), b = P(i), c = P(i + 1), d = P(i + 2);
+    const p = [0, 1].map((q) => ((c[q] - a[q]) * tension) / 2), r = [0, 1].map((q) => ((d[q] - b[q]) * tension) / 2); // tangents, same curve as trace()
     const m = Math.max(2, Math.min(40, Math.ceil(Math.hypot(c[0] - b[0], c[1] - b[1]) / step)));
     for (let j = 0; j < m; j++) {
       const t = j / m, t2 = t * t, t3 = t2 * t;
-      out.push([0, 1].map((q) => 0.5 * (2 * b[q] + (c[q] - a[q]) * t + (2 * a[q] - 5 * b[q] + 4 * c[q] - d[q]) * t2 + (3 * b[q] - a[q] - 3 * c[q] + d[q]) * t3)));
+      out.push([0, 1].map((q) => (2 * t3 - 3 * t2 + 1) * b[q] + (t3 - 2 * t2 + t) * p[q] + (3 * t2 - 2 * t3) * c[q] + (t3 - t2) * r[q]));
     }
   }
   if (!closed) out.push(pts[n - 1].slice());
   return out;
 }
 // Variable-width ink contour. Width noise is anchored to arc length, so the line does not flicker between frames.
-export function ink(ctx, pts, { w = 4, color = INK, closed = false, taper = closed ? 0 : 0.18, seed = 1, vary = 0.28, step = 6, raw = false } = {}) {
-  const s = raw ? pts : sample(pts, closed, step), n = s.length;
+export function ink(ctx, pts, { w = 4, color = INK, closed = false, taper = closed ? 0 : 0.18, seed = 1, vary = 0.28, step = 6, raw = false, tension = 1 } = {}) {
+  const s = raw ? pts : sample(pts, closed, step, tension), n = s.length;
   if (n < 2) return;
   let len = 0; const L = [0];
   for (let i = 1; i < n; i++) { len += Math.hypot(s[i][0] - s[i - 1][0], s[i][1] - s[i - 1][1]); L.push(len); }
@@ -68,7 +69,7 @@ export function shape(ctx, pts, { fill, line = 4, color = INK, shade = 0, light 
     if (light) offsetFill(ctx, pts, [dir[0] * light, dir[1] * light], css('#fff4d0', 0.22), tension);
     ctx.restore();
   }
-  if (line) ink(ctx, pts, { w: line, color, closed: true, seed });
+  if (line) ink(ctx, pts, { w: line, color, closed: true, seed, tension });
 }
 // Fills everything inside the clip EXCEPT the shape moved by `off` — a crescent of shadow or light.
 function offsetFill(ctx, pts, off, style, tension) {
