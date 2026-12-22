@@ -130,8 +130,8 @@ def _():
 @scene('noyel',('THERE IS NO YELLOW','IN THIS PICTURE'),'Not a single yellow pixel.',(255,235,90),[(0,'A YELLOW GHOST, RIGHT?'),(4.4,'ZOOM IN',1),(7.6,'ONLY RED AND GREEN',1),(11.4,'ZOOM OUT',1),(13.8,'A YELLOW GHOST, RIGHT?')],"There Is No Yellow in This Picture 🟡 Zoom In","The ghost is made only of red and green lines. Your eye mixes them into yellow. Every screen works like this. Did you know? Comment 👇\n\n#opticalillusion #illusion #color",(4.4,7.6,11.4),bg=(.8,.8,.2))
 def _():
     B=BGD((.7,.7,.2)); w=3.0
-    def f(t):
-        u=ease(4.4,7.8,t)*(1-ease(11.2,14.0,t)); z=math.exp(u*math.log(30.)); fx,fy=CX+10,CY+70; ox,oy=fx*(1-1/z)+CX/z,fy*(1-1/z)+CY/z; X,Y=(GX+0)/z+ox,(GY)/z+oy
+    def g(u):
+        t=0; z=math.exp(u*math.log(30.)); fx,fy=CX+10,CY+70; ox,oy=fx*(1-1/z)+CX/z,fy*(1-1/z)+CY/z; X,Y=(GX+0)/z+ox,(GY)/z+oy
         r=300; x,y=CX,CY+20+0*t; m=np.zeros((H,W,3),'u1'); rz=r*z; gx,gy=(x-ox)*z+CX,(y-oy)*z+CY
         if z<6: ghost(m,gx,gy,rz,(255,255,255),eyes=False,ph=0)
         else: m[:]=255 
@@ -141,6 +141,11 @@ def _():
         p=(X/w)%2; d=np.minimum(np.abs(p-1),np.minimum(p,2-p))   # distance to the border between a red and a green line
         isr=p<1; s_=np.where(isr,1.,-1.)*np.clip(d*w*z,0,1); a=(.5+.5*s_)[...,None]; gap=np.clip((d*w-.12*min(1,u*2))*z+1,1-min(1,u*4),1)[...,None]
         L=(rgb(255,52,20)*a+rgb(84,255,20)*(1-a))*gap; bg=rgb(14,10,44); F=bg*(1-G[...,None])+L*G[...,None]; F=F*(1-e[...,None])+bg*.6*e[...,None]; return panel(B.copy(),F.astype('f4'))
+    # calm zoom: dissolve between four still zoom levels (a continuous zoom makes the red/green lines flicker)
+    A=[g(k/3) for k in range(4)]
+    def f(t):
+        q=sum(ease(4.5+i,5.3+i,t) for i in range(3))-sum(ease(11.4+.8*i,12.1+.8*i,t) for i in range(3)); i=min(2,int(q)); k=q-i
+        return A[i]*(1-k)+A[i+1]*k if k>1e-6 else A[i].copy()
     return f
 @scene('nored',('IS THE T-REX','STILL RED?'),'Watch what the blue glass does.',(120,235,240),[(0,'A RED T-REX'),(2.6,'SLIDE THE GLASS OVER IT',1),(5.0,'STILL RED?',1),(7.4,'TAKE A SAMPLE',1),(9.8,'THE PIXELS ARE PURE GRAY',1),(13.2,'A RED T-REX')],"Is the T-Rex Still Red? 🦖 Check the Pixels","Behind the blue glass the T-Rex is painted in pure gray, with no red at all. Your brain remembers the light and keeps the color. What color did you see behind the glass? Comment 👇\n\n#opticalillusion #illusion #mindblown",(2.6,5.0,7.4,9.8),bg=(.1,.8,.8))
 def _():
