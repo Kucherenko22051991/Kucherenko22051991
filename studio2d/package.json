@@ -1,0 +1,15 @@
+{
+  "name": "studio2d",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Script-to-video 2D animation studio: skeletal characters, camera, environments, effects, infographics, sound",
+  "type": "module",
+  "bin": { "studio2d": "./cli.mjs" },
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "studio": "node cli.mjs",
+    "setup": "node tools/setup.mjs",
+    "test": "node --test tests/"
+  },
+  "dependencies": { "@napi-rs/canvas": "1.2.1" }
+}
